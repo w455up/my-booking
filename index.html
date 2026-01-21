@@ -4,14 +4,10 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>Salon Booking</title>
-  
   <script src="https://cdn.jsdelivr.net/npm/eruda"></script>
   <script>eruda.init();</script>
-  
   <script src="https://static.line-scdn.net/liff/edge/versions/2.21.4/sdk.js"></script>
-  
   <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
-  
   <style>
     :root { --primary: #1a1a1a; --accent: #c5a059; --bg: #fdfdfd; }
     * { -webkit-tap-highlight-color: transparent; box-sizing: border-box; }
@@ -22,20 +18,17 @@
     .card { background: white; border-radius: 12px; padding: 20px; box-shadow: 0 2px 10px rgba(0,0,0,0.05); margin-bottom: 15px; }
     h3 { font-size: 0.9rem; color: #888; margin-top: 0; display: flex; align-items: center; }
     h3 i { margin-right: 8px; color: var(--accent); }
-    
     .service-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
     .service-btn { border: 1px solid #eee; border-radius: 10px; padding: 12px 5px; text-align: center; cursor: pointer; transition: 0.2s; }
     .service-btn.active { border-color: var(--accent); background: #fffcf5; color: var(--accent); }
     .service-btn i { display: block; font-size: 1.5rem; margin-bottom: 5px; }
     .service-btn span { font-size: 0.8rem; font-weight: bold; }
-
     input[type="date"] { width: 100%; padding: 12px; border: 1px solid #eee; border-radius: 8px; font-size: 1rem; }
     .slot-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
     .slot { padding: 12px; border-radius: 8px; text-align: center; font-size: 0.9rem; border: 1px solid #eee; cursor: pointer; }
     .available { background: white; border: 1px solid #ddd; }
     .busy { background: #f5f5f5; color: #ccc; text-decoration: line-through; border: none; cursor: not-allowed; }
     .selected { background: var(--primary) !important; color: white !important; border-color: var(--primary); }
-
     .btn-submit { 
       position: fixed; bottom: 20px; left: 5%; width: 90%; padding: 16px; 
       background: var(--primary); color: white; border: none; border-radius: 50px; 
@@ -74,45 +67,45 @@
   <button id="submitBtn" class="btn-submit" onclick="confirmBooking()">立即預約</button>
 
   <script>
-    // --- 重要設定：請更換為你的 GAS 網址 ---
     const GAS_WEB_APP_URL = "https://script.google.com/macros/s/AKfycbwMfiV9iSBU1N67MWddy8KM7aCADKhy5Vo_5s-Vb23LPGhHT4FTI4glw37IqIuvsGZmcg/exec";
     const MY_LIFF_ID = "2008812745-ftimVzGg";
 
     let selectedService = { name: '', duration: 0 };
     let selectedTime = null;
 
-    // 初始化 LIFF
     async function initLiff() {
       try {
         await liff.init({ liffId: MY_LIFF_ID });
         if (!liff.isLoggedIn()) {
           liff.login();
         } else {
-          console.log("✅ LIFF 登入成功");
           const today = new Date().toISOString().split("T")[0];
           document.getElementById('datePicker').min = today;
         }
       } catch (err) {
-        console.error("LIFF Init Error", err);
-        alert("系統啟動失敗，請稍後再試");
+        alert("系統啟動失敗");
       }
     }
 
-    // 選擇服務項目
     function selectService(name, duration, el) {
       selectedService = { name, duration };
       document.querySelectorAll('.service-btn').forEach(b => b.classList.remove('active'));
       el.classList.add('active');
-      loadSlots();
+      
+      // 解決你的問題：切換服務時重置日期與時段，確保重新計算
+      document.getElementById('datePicker').value = "";
+      document.getElementById('slot-section').style.display = 'none';
+      document.getElementById('submitBtn').style.display = 'none';
+      selectedTime = null;
     }
 
-    // 從 GAS 獲取可用時段 (GET 請求)
     async function loadSlots() {
       const date = document.getElementById('datePicker').value;
       if (!date || !selectedService.name) return;
 
       const container = document.getElementById('slotsContainer');
       document.getElementById('slot-section').style.display = 'block';
+      document.getElementById('submitBtn').style.display = 'none';
       container.innerHTML = '<div class="loader"><i class="fas fa-spinner fa-spin"></i> 讀取時段中...</div>';
 
       try {
@@ -124,20 +117,26 @@
           return;
         }
 
+        // --- 邏輯修正：過濾太近的時間 ---
         let html = "";
+        const now = new Date();
+        const bufferTime = 60 * 60 * 1000; // 60 分鐘緩衝
+
         slots.forEach(s => {
-          const status = s.available ? "available" : "busy";
-          const action = s.available ? `onclick="selectTime('${s.fullTime}', this)"` : "";
+          const slotTime = new Date(s.fullTime);
+          // 判定條件：後端說有空 且 必須晚於 (現在 + 1小時)
+          const isAvailable = s.available && (slotTime.getTime() > (now.getTime() + bufferTime));
+          
+          const status = isAvailable ? "available" : "busy";
+          const action = isAvailable ? `onclick="selectTime('${s.fullTime}', this)"` : "";
           html += `<div class="slot ${status}" ${action}>${s.time}</div>`;
         });
         container.innerHTML = html;
       } catch (e) {
-        console.error(e);
-        container.innerHTML = '<div style="color:red;grid-column:1/-1;text-align:center;">連線失敗，請檢查網路</div>';
+        container.innerHTML = '<div style="color:red;grid-column:1/-1;text-align:center;">連線失敗</div>';
       }
     }
 
-    // 選擇時段
     function selectTime(time, el) {
       selectedTime = time;
       document.querySelectorAll('.slot').forEach(s => s.classList.remove('selected'));
@@ -145,20 +144,24 @@
       document.getElementById('submitBtn').style.display = 'block';
     }
 
-    // 提交預約 (POST 請求)
     async function confirmBooking() {
+      // --- 防呆機制：最終檢查時間是否過期 ---
+      const now = new Date();
+      const bookingTime = new Date(selectedTime);
+      const bufferLimit = 60 * 60 * 1000;
+
+      if (bookingTime.getTime() < (now.getTime() + bufferLimit)) {
+        alert("該時段已過時或距離現在太近，請重新選擇時段");
+        loadSlots(); // 強制刷新的時段
+        return;
+      }
+
       const btn = document.getElementById('submitBtn');
       btn.disabled = true;
-      btn.innerText = "預約中，請稍候...";
+      btn.innerText = "驗證中...";
 
       try {
         const idToken = liff.getIDToken();
-        if (!idToken) {
-          alert("身分驗證失效，請重新整理頁面");
-          btn.disabled = false;
-          return;
-        }
-
         const payload = {
           action: "makeAppointment",
           time: selectedTime,
@@ -179,16 +182,13 @@
         } else {
           alert("預約失敗：" + result);
           btn.disabled = false;
-          btn.innerText = "立即預約";
         }
       } catch (e) {
-        alert("連線異常，請檢查網路設定");
+        alert("連線異常");
         btn.disabled = false;
-        btn.innerText = "立即預約";
       }
     }
 
-    // 頁面載入後啟動
     window.addEventListener('DOMContentLoaded', initLiff);
   </script>
 </body>
