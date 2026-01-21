@@ -102,39 +102,45 @@
     async function loadSlots() {
       const date = document.getElementById('datePicker').value;
       if (!date || !selectedService.name) return;
-
+    
       const container = document.getElementById('slotsContainer');
       document.getElementById('slot-section').style.display = 'block';
       document.getElementById('submitBtn').style.display = 'none';
-      container.innerHTML = '<div class="loader"><i class="fas fa-spinner fa-spin"></i> 讀取時段中...</div>';
-
+      
+      // 關鍵：先清空內容，顯示讀取動畫，不要顯示「無時段」
+      container.innerHTML = '<div class="loader" style="grid-column: 1/-1;"><i class="fas fa-spinner fa-spin"></i> 正在計算最佳時段...</div>';
+    
       try {
         const response = await fetch(`${GAS_WEB_APP_URL}?action=getSlots&date=${date}&duration=${selectedService.duration}`);
         const slots = await response.json();
         
-        if (!slots || slots.length === 0) {
-          container.innerHTML = '<div style="grid-column:1/-1;text-align:center;">此日期無可用時段</div>';
-          return;
-        }
-
-        // --- 邏輯修正：過濾太近的時間 ---
-        let html = "";
-        const now = new Date();
-        const bufferTime = 60 * 60 * 1000; // 60 分鐘緩衝
-
-        slots.forEach(s => {
-          const slotTime = new Date(s.fullTime);
-          // 判定條件：後端說有空 且 必須晚於 (現在 + 1小時)
-          const isAvailable = s.available && (slotTime.getTime() > (now.getTime() + bufferTime));
-          
-          const status = isAvailable ? "available" : "busy";
-          const action = isAvailable ? `onclick="selectTime('${s.fullTime}', this)"` : "";
-          html += `<div class="slot ${status}" ${action}>${s.time}</div>`;
-        });
-        container.innerHTML = html;
+        // 資料回來後，直接交給渲染函數
+        displaySlots(slots); 
       } catch (e) {
-        container.innerHTML = '<div style="color:red;grid-column:1/-1;text-align:center;">連線失敗</div>';
+        container.innerHTML = '<div style="color:red;grid-column:1/-1;text-align:center;">連線超時，請重新選擇日期</div>';
       }
+    }
+    function displaySlots(slots) {
+      const container = document.getElementById('slotsContainer');
+      
+      // 只有在資料真的為空時才顯示「無可用時段」
+      if (!slots || slots.length === 0) {
+        container.innerHTML = '<div style="grid-column:1/-1;text-align:center;">此日期已預約額滿，請換個日子試試</div>';
+        return;
+      }
+    
+      let html = "";
+      const now = new Date();
+      const bufferTime = 60 * 60 * 1000; 
+    
+      slots.forEach(s => {
+        const slotTime = new Date(s.fullTime);
+        const isAvailable = s.available && (slotTime.getTime() > (now.getTime() + bufferTime));
+        const status = isAvailable ? "available" : "busy";
+        const action = isAvailable ? `onclick="selectTime('${s.fullTime}', this)"` : "";
+        html += `<div class="slot ${status}" ${action}>${s.time}</div>`;
+      });
+      container.innerHTML = html;
     }
 
     function selectTime(time, el) {
