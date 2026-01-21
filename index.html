@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Salon Booking</title>
+  
+  <script src="https://cdn.jsdelivr.net/npm/eruda"></script>
+  <script>eruda.init();</script>
+  
+  <script src="https://static.line-scdn.net/liff/edge/versions/2.21.4/sdk.js"></script>
+  
+  <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+  
+  <style>
+    :root { --primary: #1a1a1a; --accent: #c5a059; --bg: #fdfdfd; }
+    * { -webkit-tap-highlight-color: transparent; box-sizing: border-box; }
+    body { font-family: -apple-system, sans-serif; background: var(--bg); margin: 0; padding: 0; color: #333; }
+    .container { max-width: 500px; margin: 0 auto; padding: 15px; padding-bottom: 80px; }
+    .header { text-align: center; padding: 20px 0; }
+    .header h2 { font-weight: 300; letter-spacing: 2px; margin: 0; }
+    .card { background: white; border-radius: 12px; padding: 20px; box-shadow: 0 2px 10px rgba(0,0,0,0.05); margin-bottom: 15px; }
+    h3 { font-size: 0.9rem; color: #888; margin-top: 0; display: flex; align-items: center; }
+    h3 i { margin-right: 8px; color: var(--accent); }
+    
+    .service-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+    .service-btn { border: 1px solid #eee; border-radius: 10px; padding: 12px 5px; text-align: center; cursor: pointer; transition: 0.2s; }
+    .service-btn.active { border-color: var(--accent); background: #fffcf5; color: var(--accent); }
+    .service-btn i { display: block; font-size: 1.5rem; margin-bottom: 5px; }
+    .service-btn span { font-size: 0.8rem; font-weight: bold; }
+
+    input[type="date"] { width: 100%; padding: 12px; border: 1px solid #eee; border-radius: 8px; font-size: 1rem; }
+    .slot-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+    .slot { padding: 12px; border-radius: 8px; text-align: center; font-size: 0.9rem; border: 1px solid #eee; cursor: pointer; }
+    .available { background: white; border: 1px solid #ddd; }
+    .busy { background: #f5f5f5; color: #ccc; text-decoration: line-through; border: none; cursor: not-allowed; }
+    .selected { background: var(--primary) !important; color: white !important; border-color: var(--primary); }
+
+    .btn-submit { 
+      position: fixed; bottom: 20px; left: 5%; width: 90%; padding: 16px; 
+      background: var(--primary); color: white; border: none; border-radius: 50px; 
+      font-size: 1rem; font-weight: bold; box-shadow: 0 4px 15px rgba(0,0,0,0.2);
+      cursor: pointer; display: none;
+    }
+    .btn-submit:disabled { background: #ccc; box-shadow: none; }
+    .loader { text-align: center; padding: 20px; color: var(--accent); }
+  </style>
+</head>
+<body>
+
+  <div class="container">
+    <div class="header"><h2>SALON BOOKING</h2></div>
+
+    <div class="card">
+      <h3><i class="fas fa-cut"></i> 1. 選擇項目</h3>
+      <div class="service-grid">
+        <div class="service-btn" onclick="selectService('剪髮', 30, this)"><i class="fas fa-cut"></i><span>剪髮</span></div>
+        <div class="service-btn" onclick="selectService('燙染', 60, this)"><i class="fas fa-brush"></i><span>燙染</span></div>
+        <div class="service-btn" onclick="selectService('護髮', 60, this)"><i class="fas fa-magic"></i><span>護髮</span></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3><i class="fas fa-calendar-day"></i> 2. 選擇日期</h3>
+      <input type="date" id="datePicker" onchange="loadSlots()">
+    </div>
+
+    <div id="slot-section" class="card" style="display:none;">
+      <h3><i class="fas fa-clock"></i> 3. 選擇時段</h3>
+      <div id="slotsContainer" class="slot-grid"></div>
+    </div>
+  </div>
+
+  <button id="submitBtn" class="btn-submit" onclick="confirmBooking()">立即預約</button>
+
+  <script>
+    // --- 重要設定：請更換為你的 GAS 網址 ---
+    const GAS_WEB_APP_URL = "https://script.google.com/macros/s/AKfycbwMfiV9iSBU1N67MWddy8KM7aCADKhy5Vo_5s-Vb23LPGhHT4FTI4glw37IqIuvsGZmcg/exec";
+    const MY_LIFF_ID = "2008812745-ftimVzGg";
+
+    let selectedService = { name: '', duration: 0 };
+    let selectedTime = null;
+
+    // 初始化 LIFF
+    async function initLiff() {
+      try {
+        await liff.init({ liffId: MY_LIFF_ID });
+        if (!liff.isLoggedIn()) {
+          liff.login();
+        } else {
+          console.log("✅ LIFF 登入成功");
+          const today = new Date().toISOString().split("T")[0];
+          document.getElementById('datePicker').min = today;
+        }
+      } catch (err) {
+        console.error("LIFF Init Error", err);
+        alert("系統啟動失敗，請稍後再試");
+      }
+    }
+
+    // 選擇服務項目
+    function selectService(name, duration, el) {
+      selectedService = { name, duration };
+      document.querySelectorAll('.service-btn').forEach(b => b.classList.remove('active'));
+      el.classList.add('active');
+      loadSlots();
+    }
+
+    // 從 GAS 獲取可用時段 (GET 請求)
+    async function loadSlots() {
+      const date = document.getElementById('datePicker').value;
+      if (!date || !selectedService.name) return;
+
+      const container = document.getElementById('slotsContainer');
+      document.getElementById('slot-section').style.display = 'block';
+      container.innerHTML = '<div class="loader"><i class="fas fa-spinner fa-spin"></i> 讀取時段中...</div>';
+
+      try {
+        const response = await fetch(`${GAS_WEB_APP_URL}?action=getSlots&date=${date}&duration=${selectedService.duration}`);
+        const slots = await response.json();
+        
+        if (!slots || slots.length === 0) {
+          container.innerHTML = '<div style="grid-column:1/-1;text-align:center;">此日期無可用時段</div>';
+          return;
+        }
+
+        let html = "";
+        slots.forEach(s => {
+          const status = s.available ? "available" : "busy";
+          const action = s.available ? `onclick="selectTime('${s.fullTime}', this)"` : "";
+          html += `<div class="slot ${status}" ${action}>${s.time}</div>`;
+        });
+        container.innerHTML = html;
+      } catch (e) {
+        console.error(e);
+        container.innerHTML = '<div style="color:red;grid-column:1/-1;text-align:center;">連線失敗，請檢查網路</div>';
+      }
+    }
+
+    // 選擇時段
+    function selectTime(time, el) {
+      selectedTime = time;
+      document.querySelectorAll('.slot').forEach(s => s.classList.remove('selected'));
+      el.classList.add('selected');
+      document.getElementById('submitBtn').style.display = 'block';
+    }
+
+    // 提交預約 (POST 請求)
+    async function confirmBooking() {
+      const btn = document.getElementById('submitBtn');
+      btn.disabled = true;
+      btn.innerText = "預約中，請稍候...";
+
+      try {
+        const idToken = liff.getIDToken();
+        if (!idToken) {
+          alert("身分驗證失效，請重新整理頁面");
+          btn.disabled = false;
+          return;
+        }
+
+        const payload = {
+          action: "makeAppointment",
+          time: selectedTime,
+          service: selectedService.name,
+          duration: selectedService.duration,
+          idToken: idToken
+        };
+
+        const response = await fetch(GAS_WEB_APP_URL, {
+          method: "POST",
+          body: JSON.stringify(payload)
+        });
+
+        const result = await response.text();
+        if (result === "OK") {
+          alert("✨ 預約成功！");
+          liff.closeWindow();
+        } else {
+          alert("預約失敗：" + result);
+          btn.disabled = false;
+          btn.innerText = "立即預約";
+        }
+      } catch (e) {
+        alert("連線異常，請檢查網路設定");
+        btn.disabled = false;
+        btn.innerText = "立即預約";
+      }
+    }
+
+    // 頁面載入後啟動
+    window.addEventListener('DOMContentLoaded', initLiff);
+  </script>
+</body>
+</html>
